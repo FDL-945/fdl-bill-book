@@ -6,7 +6,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="application-name" content="FDL Bill Book">
-  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202611281934";</script>
+  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202612021719";</script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>/**
  * pwa-runtime.js — runs only in the installed Android app (GitHub Pages build).
@@ -304,6 +304,13 @@
     box-shadow: 0 2px 8px rgba(0,0,0,.15);
   }
   .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .back-btn {
+    display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; margin-left: -6px;
+    border: 0; border-radius: 10px; background: rgba(255,255,255,.14); color: #fff; cursor: pointer;
+  }
+  .back-btn[hidden] { display: none; }
+  .back-btn:active { background: rgba(255,255,255,.28); }
+  .back-btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
   .brand-mark {
     display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
     background: var(--yellow); color: var(--navy); font-weight: 800; font-size: 13px; flex: none;
@@ -633,6 +640,9 @@
 <body>
   <header class="topbar">
     <div class="brand">
+      <button type="button" id="btn-back" class="back-btn" aria-label="Back to previous page" title="Back" hidden>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
       <span class="brand-mark" aria-hidden="true">FDL</span>
       <div class="brand-text">
         <strong>Faisalabad Diesel Laboratory</strong>
@@ -1907,7 +1917,57 @@ var FDLBill = (function () {
 
   var VIEWS = ['loading', 'fatal', 'dashboard', 'newbill', 'success', 'history', 'customers', 'bills', 'reports'];
 
-  function showView(name) {
+  /* ---- Back: one step at a time through the pages opened (top-left arrow + phone Back button) ---- */
+  var backStack = [];
+  var NO_HISTORY = { loading: 1, fatal: 1 };
+
+  function pageSnapshot() {
+    return { view: state.view, billsPreset: state.billsPreset || null, billsNote: state.billsNote || '', hq: $('#h-q') ? $('#h-q').value : '' };
+  }
+  function updateBackBtn() {
+    var b = $('#btn-back');
+    if (b) b.hidden = !backStack.length;
+  }
+  function rememberPage(next) {
+    var cur = state.view;
+    if (!cur || NO_HISTORY[cur] || NO_HISTORY[next] || cur === next) return;
+    // After a bill is generated, Back skips the finished form and the success page.
+    if (cur !== 'success' && !(cur === 'newbill' && next === 'success')) {
+      backStack.push(pageSnapshot());
+      try { history.pushState({ fdlBack: backStack.length }, ''); } catch (e) { /* page inside a frame: arrow still works */ }
+    }
+    updateBackBtn();
+  }
+  function restorePage() {
+    var p = backStack.pop();
+    updateBackBtn();
+    if (!p) return;
+    state.billsPreset = p.billsPreset;
+    state.billsNote = p.billsNote;
+    if ($('#h-q')) $('#h-q').value = p.hq || '';
+    showView(p.view, true);
+    if (p.view === 'history' && p.hq) searchHistory();
+  }
+  function goBack() {
+    if (!$('#modal').hidden) { closeModal(); return; }
+    if (!backStack.length) return;
+    var pushed = false;
+    try { pushed = !!(history.state && history.state.fdlBack); } catch (e) { /* ignore */ }
+    if (pushed) history.back(); // the popstate handler restores the page
+    else restorePage();
+  }
+  window.addEventListener('popstate', function () {
+    // Phone Back button: close an open dialog first, otherwise go back one page.
+    if (!$('#modal').hidden) {
+      closeModal();
+      try { history.pushState({ fdlBack: backStack.length }, ''); } catch (e) { /* ignore */ }
+      return;
+    }
+    restorePage();
+  });
+
+  function showView(name, fromBack) {
+    if (!fromBack) rememberPage(name);
     if (state.editing && name !== 'newbill') exitEdit(); // leaving the form cancels an unsaved edit
     VIEWS.forEach(function (v) { $('#view-' + v).hidden = (v !== name); });
     state.view = name;
@@ -3085,6 +3145,7 @@ var FDLBill = (function () {
   /* =================== Boot =================== */
 
   function wire() {
+    $('#btn-back').addEventListener('click', goBack);
     $all('.nav-btn').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.view === 'bills') openAllBills(); else showView(b.dataset.view); }); });
     $all('[data-go]').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.go === 'bills') openAllBills(); else showView(b.dataset.go); }); });
     $('#btn-retry-boot').addEventListener('click', boot);
