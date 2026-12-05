@@ -6,7 +6,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="application-name" content="FDL Bill Book">
-  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202612041703";</script>
+  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202612051546";</script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>/**
  * pwa-runtime.js — runs only in the installed Android app (GitHub Pages build).
@@ -702,7 +702,7 @@
         <button type="button" class="big-btn" data-go="bills"><span>&#9776;</span>All Bills</button>
         <button type="button" class="big-btn" data-go="reports"><span>&#9638;</span>Reports</button>
       </div>
-      <h2 class="section-title">Recent bills</h2>
+      <h2 class="section-title" id="dash-recent-title">Recent bills</h2>
       <div id="dash-recent" class="list"></div>
     </section>
 
@@ -2183,15 +2183,18 @@ var FDLBill = (function () {
       var suffix = range.dateFrom ? ' — ' + range.label : '';
       append(box, [
         statBtn('Total Bills Generated', S.formatNumber(d.totalBills), 'accent wide', f(), 'All bills' + suffix),
-        statBtn('Bills Today', S.formatNumber(d.billsToday), '', { status: 'ACTIVE', dateFrom: today, dateTo: today }, 'Bills made today'),
+        statBtn('Vehicles Served', S.formatNumber(d.vehicleCount || 0), '', f(), 'Bills' + (suffix || ' — Lifetime')),
         statBtn('Total Billed', pkr(d.totalBilled), '', f(), 'All billed bills' + suffix, d.billedCount),
         statBtn('Total Received', pkr(d.totalReceived), '', f({ show: 'RECEIVED' }), 'Bills with payment received' + suffix, d.receivedCount),
         statBtn('Total Discount', pkr(d.totalDiscount || 0), 'discount', f({ show: 'DISCOUNT' }), 'Bills with a discount' + suffix, d.discountCount),
         statBtn('Total Pending', pkr(d.totalPending), 'pending', f({ show: 'PENDING' }), 'Pending bills (money still due)' + suffix, d.pendingCount)
       ]);
+      $('#dash-recent-title').textContent = range.dateFrom ? 'Recent bills — ' + range.label : 'Recent bills';
       clear(recent);
       if (!d.recent.length) {
-        append(recent, emptyState('No bills yet', 'Tap “Generate New Bill” to create your first bill.'));
+        append(recent, range.dateFrom
+          ? emptyState('No bills in this period', periodText(range).replace('Showing: ', '') + '. Choose another period above.')
+          : emptyState('No bills yet', 'Tap “Generate New Bill” to create your first bill.'));
       } else {
         d.recent.forEach(function (b) { recent.appendChild(billItem(b)); });
       }
