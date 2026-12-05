@@ -6,7 +6,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="application-name" content="FDL Bill Book">
-  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202612051558";</script>
+  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202612051618";</script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>/**
  * pwa-runtime.js — runs only in the installed Android app (GitHub Pages build).
@@ -590,6 +590,18 @@
   .cust .cp { flex: none; display: block; text-align: right; font-size: 12px; color: var(--muted); }
   .cust .cp strong { display: block; font-size: 14px; color: #b45309; }
   .cust .cp strong.paid { color: var(--ok); }
+  .cust-wrap { display: flex; gap: 6px; align-items: stretch; margin-bottom: 8px; }
+  .cust-wrap .cust { flex: 1 1 0; width: auto; min-width: 0; margin-bottom: 0; }
+  .cust-st {
+    flex: none; width: 64px; border: 0; border-radius: var(--radius); background: var(--navy); color: #fff; box-shadow: var(--shadow);
+    font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  }
+  .cust-st b { font-size: 18px; line-height: 1; }
+  .cust-st:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .st-open { width: 100%; margin: 0 0 12px; }
+  #st-cust { width: 100%; min-height: 44px; }
+  .st-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+  .st-img { width: 100%; height: auto; border-radius: 10px; box-shadow: var(--shadow); display: block; background: #eef4fc; }
   @media (max-width: 380px) { .nav-btn { font-size: 10.5px; } }
   .search-bar input::placeholder { text-transform: none; }
   .summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 12px 0; }
@@ -828,6 +840,24 @@
       <div id="customers-out" aria-live="polite"></div>
     </section>
 
+    <!-- Customer statement (one customer, chosen period → PNG report) -->
+    <section id="view-statement" class="view" hidden>
+      <h1 class="page-title">Customer Statement</h1>
+      <form id="st-form" class="card filters" novalidate>
+        <label class="fld"><span>Customer (company name)</span>
+          <select id="st-cust" name="customer"><option value="">Choose a customer…</option></select></label>
+        <div class="period-bar" id="st-period"></div>
+        <div class="grid3">
+          <label class="fld"><span>From</span><input name="dateFrom" type="date"></label>
+          <label class="fld"><span>To</span><input name="dateTo" type="date"></label>
+          <div class="form-actions inline">
+            <button type="submit" class="btn primary">Make Statement</button>
+          </div>
+        </div>
+      </form>
+      <div id="st-out" aria-live="polite"></div>
+    </section>
+
     <!-- All bills -->
     <section id="view-bills" class="view" hidden>
       <h1 class="page-title" id="bills-title">All Bills</h1>
@@ -848,6 +878,7 @@
     <!-- Reports -->
     <section id="view-reports" class="view" hidden>
       <h1 class="page-title">Reports</h1>
+      <button type="button" class="btn st-open" data-go="statement">&#128196;&#xFE0E; Customer Statement (PNG report)</button>
       <div class="period-bar" id="rep-period"></div>
       <form id="reports-filter" class="card filters">
         <div class="grid3">
@@ -1684,6 +1715,44 @@ var FDLBill = (function () {
   /**
    * Build bill HTML. data = validated bill fields; settings = display settings; assets = image data URIs.
    */
+  /** Header 0–430px (sky, trucks, title, both contacts, ribbon). Shared with the customer report. */
+  function headerHtml(st, a) {
+    var t = splitTitle(st.businessTitle || 'Faisalabad Diesel Laboratory');
+    return '' +
+      '<img class="abs b-skyline" alt="" src="' + SKYLINE + '">' +
+      '<div class="abs b-haze"></div>' +
+      (a.truckLeft ? '<img class="abs b-truck-l" alt="" src="' + a.truckLeft + '">' : '') +
+      (a.truckRight ? '<img class="abs b-truck-r" alt="" src="' + a.truckRight + '">' : '') +
+      '<img class="abs b-wave" alt="" src="' + HEADER_WAVE + '">' +
+      '<div class="abs b-title-panel"></div>' +
+      '<div class="abs b-title t1" data-fit="1">' + esc(t[0]) + '</div>' +
+      '<div class="abs b-title t2" data-fit="1">' + esc(t[1]) + '</div>' +
+      '<div class="abs b-title t3" data-fit="1">' + esc(t[2]) + '</div>' +
+      // Both contacts in the header (owner's design v2): header contact | second contact
+      '<div class="abs b-contacts" data-section="header-contact">' +
+        '<div class="who a"><div class="nm" data-fit="1">' + esc(st.headerOwnerName) + '</div>' +
+          '<div class="ph" data-field="headerPhone"><img alt="" src="' + ICONS.phone + '">' + esc(st.headerPhone) + '</div></div>' +
+        '<div class="sep"></div>' +
+        '<div class="who b"><div class="nm" data-fit="1">' + esc(st.footerName) + '</div>' +
+          '<div class="ph" data-field="footerPhone"><img alt="" src="' + ICONS.phone + '">' + esc(st.footerPhone) + '</div></div>' +
+      '</div>' +
+      '<img class="abs b-ribbon" alt="" src="' + RIBBON + '">' +
+      '<div class="abs b-tagline" data-fit="1">' + esc(st.tagline) + '</div>';
+  }
+
+  /** Footer wave + address | motto. `top` (optional) = wave top for a taller page (normal bill: 1330). */
+  function footerHtml(st, top) {
+    var motto = String(st.motto || 'Quality Service • Reliable Results').split(/\s*[•|]\s*/);
+    return '' +
+      '<img class="abs b-fwave" data-below="1" alt=""' + (top != null ? ' style="top:' + top + 'px"' : '') + ' src="' + FOOTER_WAVE + '">' +
+      '<div class="abs b-footer" data-below="1" data-section="footer"' + (top != null ? ' style="top:' + (top + 76) + 'px"' : '') + '>' +
+        '<div class="addr"><img alt="" src="' + ICONS.pinYellow + '"><span data-fit="1">' + esc(st.address) + '</span></div>' +
+        '<div class="div"></div>' +
+        '<div class="motto" data-fit="1">' + esc(motto.filter(Boolean).join(' \u2022 ')) + '</div>' +
+        '<img class="swoosh" alt="" src="' + SWOOSH + '">' +
+      '</div>';
+  }
+
   function html(data, settings, assets) {
     var st = settings || {};
     var a = assets || {};
@@ -1710,25 +1779,7 @@ var FDLBill = (function () {
     var total = data.totalBill != null ? data.totalBill : 0;
     return '' +
       '<div class="fdl-bill" data-template="bill">' +
-      '<img class="abs b-skyline" alt="" src="' + SKYLINE + '">' +
-      '<div class="abs b-haze"></div>' +
-      (a.truckLeft ? '<img class="abs b-truck-l" alt="" src="' + a.truckLeft + '">' : '') +
-      (a.truckRight ? '<img class="abs b-truck-r" alt="" src="' + a.truckRight + '">' : '') +
-      '<img class="abs b-wave" alt="" src="' + HEADER_WAVE + '">' +
-      '<div class="abs b-title-panel"></div>' +
-      '<div class="abs b-title t1" data-fit="1">' + esc(t[0]) + '</div>' +
-      '<div class="abs b-title t2" data-fit="1">' + esc(t[1]) + '</div>' +
-      '<div class="abs b-title t3" data-fit="1">' + esc(t[2]) + '</div>' +
-      // Both contacts in the header (owner's design v2): header contact | second contact
-      '<div class="abs b-contacts" data-section="header-contact">' +
-        '<div class="who a"><div class="nm" data-fit="1">' + esc(st.headerOwnerName) + '</div>' +
-          '<div class="ph" data-field="headerPhone"><img alt="" src="' + ICONS.phone + '">' + esc(st.headerPhone) + '</div></div>' +
-        '<div class="sep"></div>' +
-        '<div class="who b"><div class="nm" data-fit="1">' + esc(st.footerName) + '</div>' +
-          '<div class="ph" data-field="footerPhone"><img alt="" src="' + ICONS.phone + '">' + esc(st.footerPhone) + '</div></div>' +
-      '</div>' +
-      '<img class="abs b-ribbon" alt="" src="' + RIBBON + '">' +
-      '<div class="abs b-tagline" data-fit="1">' + esc(st.tagline) + '</div>' +
+      headerHtml(st, a) +
 
       '<div class="abs b-box l" data-section="info-left">' +
         field(18, ICONS.calendar, 'DATE:', S.formatDateDisplay(data.billDate), 92, 'billDate') +
@@ -1757,13 +1808,7 @@ var FDLBill = (function () {
       '<div class="abs b-remarks-tag" data-below="1"><img alt="" src="' + ICONS.pencil + '"><span>Remarks:</span></div>' +
       '<div class="abs b-remarks-text" data-below="1" data-fitbox="1" data-field="remarks">' + esc(data.remarks || '') + '</div>' +
 
-      '<img class="abs b-fwave" data-below="1" alt="" src="' + FOOTER_WAVE + '">' +
-      '<div class="abs b-footer" data-below="1" data-section="footer">' +
-        '<div class="addr"><img alt="" src="' + ICONS.pinYellow + '"><span data-fit="1">' + esc(st.address) + '</span></div>' +
-        '<div class="div"></div>' +
-        '<div class="motto" data-fit="1">' + esc(motto.filter(Boolean).join(' \u2022 ')) + '</div>' +
-        '<img class="swoosh" alt="" src="' + SWOOSH + '">' +
-      '</div>' +
+      footerHtml(st) +
       '</div>';
   }
 
@@ -1876,7 +1921,160 @@ var FDLBill = (function () {
     return Promise.all(ps);
   }
 
-  return { html: html, render: render, fit: fit, layoutRows: layoutRows, waitForImages: waitForImages, ICONS: ICONS };
+  return { html: html, render: render, fit: fit, layoutRows: layoutRows, waitForImages: waitForImages, ICONS: ICONS,
+    headerHtml: headerHtml, footerHtml: footerHtml, svgUri: svgUri };
+})();
+</script>
+
+  <!--
+  StatementTemplate.html — customer statement (one customer, chosen period) as a PNG report.
+  Same header and footer as the bill (FDLBill.headerHtml / footerHtml), width 1024 px,
+  height grows with the number of bills (never shorter than a bill, 1536 px).
+-->
+<style>
+  .fdl-bill.fdl-stmt { height: auto; }
+  .fdl-stmt .s-title {
+    left: 232px; top: 440px; width: 560px; height: 62px; border-radius: 31px; text-align: center;
+    background: linear-gradient(180deg, #123a9c 0%, #0a2775 100%); border: 3px solid #ffd21f;
+    color: #ffd21f; font-size: 33px; font-weight: 800; line-height: 56px; letter-spacing: 2px; white-space: nowrap;
+  }
+  .fdl-stmt .b-box { top: 520px; height: 146px; }
+  .fdl-stmt .s-table {
+    left: 18px; width: 988px; border: 4px solid #0b2a80; border-radius: 20px; overflow: hidden; background: #fbfdff;
+  }
+  .fdl-stmt .s-row { position: relative; height: 50px; border-top: 2px solid #1d4bb0; font-size: 23px; line-height: 48px; color: #0a1f5c; font-weight: 600; }
+  .fdl-stmt .s-row:nth-child(odd) { background: rgba(225, 238, 253, 0.6); }
+  .fdl-stmt .s-row.s-head { height: 58px; border-top: 0; background: linear-gradient(180deg, #1546a8 0%, #0a2775 100%) !important; color: #fff; font-size: 21px; font-weight: 700; line-height: 58px; }
+  .fdl-stmt .s-head .k { color: #ffd21f; }
+  .fdl-stmt .s-total { height: 58px; background: #0b2a80 !important; color: #fff; font-weight: 800; font-size: 24px; line-height: 56px; }
+  .fdl-stmt .s-total .due { color: #ffd21f; }
+  .fdl-stmt .s-row.void { color: #8a94a8; text-decoration: line-through; }
+  .fdl-stmt .s-c { position: absolute; top: 0; height: 100%; white-space: nowrap; overflow: hidden; padding: 0 10px; border-left: 2px solid #163f9e; }
+  .fdl-stmt .s-head .s-c, .fdl-stmt .s-total .s-c { border-left-color: rgba(255,255,255,0.55); }
+  .fdl-stmt .s-c.first { border-left: 0; }
+  .fdl-stmt .s-c.n { text-align: right; }
+  .fdl-stmt .s-c.ctr { text-align: center; }
+  .fdl-stmt .s-head .s-c { text-align: center; }
+  .fdl-stmt .s-row .pend { color: #c05a00; font-weight: 800; }
+  .fdl-stmt .s-row .zero { color: #1f8a46; }
+  .fdl-stmt .s-empty { height: 120px; line-height: 120px; text-align: center; font-size: 26px; color: #5b6b86; border-top: 2px solid #1d4bb0; }
+  /* summary tiles */
+  .fdl-stmt .s-tile {
+    width: 236px; height: 124px; border-radius: 18px; border: 3px solid #1d4fb8; background: #ffffff; text-align: center;
+  }
+  .fdl-stmt .s-tile .l { margin-top: 14px; font-size: 21px; font-weight: 700; color: #3a4f7a; white-space: nowrap; }
+  .fdl-stmt .s-tile .v { margin-top: 4px; font-size: 34px; font-weight: 800; color: #0a2775; white-space: nowrap; padding: 0 8px; overflow: hidden; }
+  .fdl-stmt .s-tile.due { background: linear-gradient(180deg, #123a9c 0%, #0a2775 100%); border-color: #ffd21f; }
+  .fdl-stmt .s-tile.due .l { color: #ffffff; }
+  .fdl-stmt .s-tile.due .v { color: #ffd21f; }
+  .fdl-stmt .s-tile.disc .v { color: #1f8a46; }
+  .fdl-stmt .s-note { left: 18px; width: 988px; height: 34px; text-align: center; font-size: 19px; color: #3a4f7a; font-weight: 600; white-space: nowrap; }
+</style>
+<script>
+var FDLStatement = (function () {
+  'use strict';
+  var S = FDLShared;
+  var esc = S.escapeHtml;
+  var B = FDLBill;
+  var I = B.ICONS;
+
+  // Sr | Date | Bill No | Vehicle | Total | Received | Discount | Pending  (988 px inside the border)
+  var COLS = [
+    { k: 'sr', label: 'Sr.', w: 52, cls: 'ctr first' },
+    { k: 'date', label: 'Date', w: 142, cls: 'ctr' },
+    { k: 'bill', label: 'Bill No', w: 134, cls: 'ctr' },
+    { k: 'veh', label: 'Vehicle', w: 156, cls: '' },
+    { k: 'total', label: 'Total', w: 128, cls: 'n' },
+    { k: 'recv', label: 'Received', w: 128, cls: 'n' },
+    { k: 'disc', label: 'Discount', w: 116, cls: 'n' },
+    { k: 'pend', label: 'Pending', w: 124, cls: 'n' }
+  ];
+  var ROW_H = 50, HEAD_H = 58, TOTAL_H = 58, TABLE_TOP = 686;
+
+  function num(v) { return S.formatNumber(Number(v) || 0); }
+
+  function cells(values, extraCls) {
+    var x = 0;
+    return COLS.map(function (c, i) {
+      var html = '<div class="s-c ' + c.cls + ' ' + ((extraCls && extraCls[c.k]) || '') + '" style="left:' + x + 'px;width:' + c.w + 'px" data-fit="1">' + values[i] + '</div>';
+      x += c.w;
+      return html;
+    }).join('');
+  }
+
+  function field(top, icon, label, value, labelW) {
+    return '<div class="f-row" style="top:' + top + 'px"><img alt="" src="' + icon + '">' +
+      '<div class="lbl">' + esc(label) + '</div>' +
+      '<div class="val" data-fit="1" data-wrap="1" style="left:' + (labelW + 50) + 'px">' + esc(value || '') + '</div></div>';
+  }
+
+  /**
+   * data: { customerName, customerPhone, vehicles: [..], dateFrom, dateTo, generatedOn,
+   *         bills: [{billDate, billId, vehicleNumber, totalBill, clearBill, discount, pending, recordStatus}],
+   *         totals: {count, billed, received, discount, pending} }
+   */
+  function html(data, settings, assets) {
+    var st = settings || {};
+    var bills = data.bills || [];
+    var t = data.totals || {};
+    var period = (data.dateFrom ? S.formatDateDisplay(data.dateFrom) : 'First bill') + '  to  ' + (data.dateTo ? S.formatDateDisplay(data.dateTo) : 'Today');
+
+    var head = '<div class="s-row s-head">' + cells(COLS.map(function (c) { return c.k === 'pend' ? '<span class="k">' + c.label + '</span>' : c.label; })) + '</div>';
+    var body = bills.length ? bills.map(function (b, i) {
+      var isVoid = b.recordStatus === 'VOID';
+      return '<div class="s-row' + (isVoid ? ' void' : '') + '">' + cells([
+        String(i + 1), esc(S.formatDateDisplay(b.billDate)), esc(b.billId), esc(b.vehicleNumber || ''),
+        num(b.totalBill), num(b.clearBill), num(b.discount), num(b.pending)
+      ], { pend: isVoid ? '' : (b.pending > 0 ? 'pend' : 'zero') }) + '</div>';
+    }).join('') : '<div class="s-empty">No bills for this customer in this period.</div>';
+    var totalRow = bills.length ? '<div class="s-row s-total">' + cells([
+      '', 'TOTAL', '', esc(S.formatNumber(t.count || 0) + ' bill' + (t.count === 1 ? '' : 's')),
+      num(t.billed), num(t.received), num(t.discount), '<span class="due">' + num(t.pending) + '</span>'
+    ]) + '</div>' : '';
+
+    var tableH = HEAD_H + (bills.length ? bills.length * ROW_H + TOTAL_H : 120) + 8;
+    var tilesTop = TABLE_TOP + tableH + 22;
+    var noteTop = tilesTop + 124 + 14;
+    var waveTop = Math.max(1330, noteTop + 34 + 16);
+    var height = waveTop + 76 + 130;
+
+    function tile(left, label, value, cls) {
+      return '<div class="abs s-tile ' + (cls || '') + '" style="left:' + left + 'px;top:' + tilesTop + 'px">' +
+        '<div class="l">' + esc(label) + '</div><div class="v" data-fit="1">' + esc(value) + '</div></div>';
+    }
+
+    return '' +
+      '<div class="fdl-bill fdl-stmt" data-template="statement" style="height:' + height + 'px">' +
+      B.headerHtml(st, assets || {}) +
+      '<div class="abs s-title">CUSTOMER STATEMENT</div>' +
+      '<div class="abs b-box l">' +
+        field(18, I.person, 'NAME:', data.customerName, 92) +
+        field(60, I.phoneNavy, 'PHONE:', data.customerPhone, 104) +
+        field(102, I.truck, 'VEHICLES:', (data.vehicles || []).join(', '), 140) +
+      '</div>' +
+      '<div class="abs b-box r">' +
+        field(18, I.calendar, 'FROM:', data.dateFrom ? S.formatDateDisplay(data.dateFrom) : 'First bill', 90) +
+        field(60, I.calendar, 'TO:', data.dateTo ? S.formatDateDisplay(data.dateTo) : 'Today', 52) +
+        field(102, I.barcode, 'BILLS:', S.formatNumber(t.count || 0), 98) +
+      '</div>' +
+      '<div class="abs s-table" style="top:' + TABLE_TOP + 'px;height:' + tableH + 'px">' + head + body + totalRow + '</div>' +
+      tile(18, 'Total Billed', S.formatPKR(t.billed || 0)) +
+      tile(268, 'Received', S.formatPKR(t.received || 0)) +
+      tile(518, 'Discount', S.formatPKR(t.discount || 0), 'disc') +
+      tile(770, 'Balance Due', S.formatPKR(t.pending || 0), 'due') +
+      '<div class="abs s-note" style="top:' + noteTop + 'px">Period: ' + esc(period) + '   •   Printed: ' + esc(S.formatDateDisplay(data.generatedOn || '')) + '</div>' +
+      B.footerHtml(st, waveTop) +
+      '</div>';
+  }
+
+  function render(container, data, settings, assets) {
+    container.innerHTML = html(data, settings, assets);
+    var node = container.firstChild;
+    B.fit(node);
+    return node;
+  }
+
+  return { html: html, render: render };
 })();
 </script>
 
@@ -2029,7 +2227,7 @@ var FDLBill = (function () {
 
   /* =================== Views =================== */
 
-  var VIEWS = ['loading', 'fatal', 'dashboard', 'newbill', 'success', 'history', 'customers', 'bills', 'reports'];
+  var VIEWS = ['loading', 'fatal', 'dashboard', 'newbill', 'success', 'history', 'customers', 'bills', 'reports', 'statement'];
 
   /* ---- Back: one step at a time through the pages opened (top-left arrow + phone Back button) ---- */
   var backStack = [];
@@ -2096,6 +2294,7 @@ var FDLBill = (function () {
     if (name === 'reports') { loadReports(); loadBackupStatus(); }
     if (name === 'history') setTimeout(function () { var q = $('#h-q'); if (!q.value) q.focus(); }, 50);
     if (name === 'customers') loadCustomers();
+    if (name === 'statement') openStatementView();
   }
 
   /* =================== Bill list item =================== */
@@ -2762,7 +2961,11 @@ var FDLBill = (function () {
    * The owner always chooses the chat and presses Send.
    */
   async function shareBill(dataUrl, b) {
-    var name = fileNameFor(b);
+    return shareImage(dataUrl, fileNameFor(b), shareText(b), b.customerPhone, 'Bill ' + b.billId);
+  }
+
+  /** Share any PNG (bill or statement): native share sheet, else download + WhatsApp steps. */
+  async function shareImage(dataUrl, name, text, phone, alt) {
     var file = null;
     try { file = new File([dataUrlToBlob(dataUrl)], name, { type: 'image/png' }); } catch (e) { file = null; }
     if (file && navigator.canShare && navigator.share) {
@@ -2770,7 +2973,7 @@ var FDLBill = (function () {
       try { can = navigator.canShare({ files: [file] }); } catch (e) { can = false; }
       if (can) {
         try {
-          await navigator.share({ files: [file], text: shareText(b) });
+          await navigator.share({ files: [file], text: text });
           toast('Share sheet closed. If you chose WhatsApp, make sure you pressed Send there.');
           return;
         } catch (e) {
@@ -2779,26 +2982,25 @@ var FDLBill = (function () {
         }
       }
     }
-    shareFallback(dataUrl, b);
+    shareFallback(dataUrl, name, text, phone, alt);
   }
 
-  function shareFallback(dataUrl, b) {
-    var name = fileNameFor(b);
+  function shareFallback(dataUrl, name, text, phone, alt) {
     downloadDataUrl(dataUrl, name);
-    var waNum = S.whatsappNumber(b.customerPhone);
-    var waUrl = 'https://wa.me/' + waNum + '?text=' + encodeURIComponent(shareText(b));
+    var waNum = S.whatsappNumber(phone);
+    var waUrl = 'https://wa.me/' + waNum + '?text=' + encodeURIComponent(text);
     openModal({
       title: 'Share on WhatsApp (manual)',
       body: [
-        el('p', { text: 'Your browser cannot attach the image to WhatsApp directly, so the bill image has been downloaded to this device.' }),
+        el('p', { text: 'Your browser cannot attach the image to WhatsApp directly, so the image has been downloaded to this device.' }),
         el('ol', { class: 'steps' },
           el('li', { text: waNum
-            ? 'Tap “Open WhatsApp” below. It opens the chat with ' + b.customerPhone + '.'
+            ? 'Tap “Open WhatsApp” below. It opens the chat with ' + phone + '.'
             : 'Tap “Open WhatsApp” below and choose the customer’s chat.' }),
           el('li', { text: 'Tap the attach (📎) or camera icon and pick the image “' + name + '” from Gallery / Downloads / Files.' }),
           el('li', null, 'Check the image, then press ', el('b', { text: 'Send' }), ' yourself.')),
         el('p', { class: 'hint', text: 'If the download did not start: long-press the image below and choose “Save image” or “Share”.' }),
-        el('img', { class: 'viewer-img', src: dataUrl, alt: 'Bill ' + b.billId })
+        el('img', { class: 'viewer-img', src: dataUrl, alt: alt || 'Image' })
       ],
       buttons: [
         { label: 'Open WhatsApp', cls: 'primary', keepOpen: true, onClick: function () { window.open(waUrl, '_blank', 'noopener'); } },
@@ -3159,12 +3361,104 @@ var FDLBill = (function () {
       if (!/[A-Z]/.test(letter)) letter = '#';
       if (letter !== lastLetter) { out.appendChild(el('div', { class: 'letter', text: letter })); lastLetter = letter; }
       var sub = billsWord(c.count) + (c.vehicles.length ? ' · ' + c.vehicles.slice(0, 3).join(', ') + (c.vehicles.length > 3 ? ' +' + (c.vehicles.length - 3) : '') : '');
-      out.appendChild(el('button', { type: 'button', class: 'cust', onclick: function () { goHistory(c.name); } },
-        el('span', { class: 'av', 'aria-hidden': 'true', text: letter }),
-        el('span', { class: 'cm' }, el('span', { class: 'cn', text: c.name }), el('span', { class: 'cs', text: sub })),
-        el('span', { class: 'cp' }, c.pending > 0 ? 'Pending' : 'Billed',
-          el('strong', { class: c.pending > 0 ? '' : 'paid', text: pkr(c.pending > 0 ? c.pending : c.billed) }))));
+      out.appendChild(el('div', { class: 'cust-wrap' },
+        el('button', { type: 'button', class: 'cust', onclick: function () { goHistory(c.name); } },
+          el('span', { class: 'av', 'aria-hidden': 'true', text: letter }),
+          el('span', { class: 'cm' }, el('span', { class: 'cn', text: c.name }), el('span', { class: 'cs', text: sub })),
+          el('span', { class: 'cp' }, c.pending > 0 ? 'Pending' : 'Billed',
+            el('strong', { class: c.pending > 0 ? '' : 'paid', text: pkr(c.pending > 0 ? c.pending : c.billed) }))),
+        el('button', { type: 'button', class: 'cust-st', 'aria-label': 'Statement for ' + c.name, onclick: function () { openStatementFor(c.name); } },
+          el('b', { 'aria-hidden': 'true', text: '\uD83D\uDCC4\uFE0E' }), 'Statement')));
     });
+  }
+
+  /* =================== Customer statement (PNG report) =================== */
+
+  state.stPeriod = 'ALL';
+
+  function openStatementFor(name) {
+    state.stCustomer = name;
+    showView('statement');
+  }
+
+  function fillStatementCustomers() {
+    var sel = $('#st-cust');
+    var want = state.stCustomer || sel.value;
+    clear(sel);
+    sel.appendChild(el('option', { value: '', text: 'Choose a customer…' }));
+    (state.customers || []).forEach(function (c) {
+      var o = el('option', { value: c.name, text: c.name + ' (' + billsWord(c.count) + ')' });
+      if (want && c.name.toLowerCase() === want.toLowerCase()) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+
+  function pickStatementPeriod(k) {
+    var r = S.periodRange(k, todayLocal());
+    var f = $('#st-form');
+    f.elements.dateFrom.value = r.dateFrom;
+    f.elements.dateTo.value = r.dateTo;
+    state.stPeriod = r.key;
+    renderPeriodBar($('#st-period'), state.stPeriod, pickStatementPeriod);
+  }
+
+  function openStatementView() {
+    var out = $('#st-out');
+    if (!$('#st-period').firstChild) pickStatementPeriod(state.stPeriod || 'ALL');
+    fillStatementCustomers();
+    if (!state.customers) {
+      rpc('getCustomers').then(function (r) { state.customers = r.customers; fillStatementCustomers(); })
+        .catch(function (e) { toast('Could not load customers: ' + e.message, true); });
+    }
+    if (state.stCustomer) { state.stCustomer = ''; clear(out); }
+  }
+
+  function statementFileName(d) {
+    var nm = String(d.customerName || 'customer').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'customer';
+    return 'FDL-Statement-' + nm + '-' + (d.dateFrom || 'start') + '-to-' + (d.dateTo || d.generatedOn || 'today') + '.png';
+  }
+
+  async function makeStatement(ev) {
+    if (ev) ev.preventDefault();
+    var f = $('#st-form');
+    var name = $('#st-cust').value;
+    var out = clear($('#st-out'));
+    if (!name) { toast('Choose a customer first.', true); $('#st-cust').focus(); return; }
+    var from = f.elements.dateFrom.value, to = f.elements.dateTo.value;
+    if (from && to && from > to) { toast('The From date is after the To date.', true); return; }
+    append(out, loadingBox('Making the statement for ' + name + '…'));
+    try {
+      var d = await rpc('getCustomerStatement', { customerName: name, dateFrom: from, dateTo: to });
+      if (!d.ok) throw new Error(d.error || 'Could not make the statement.');
+      if (typeof html2canvas !== 'function') throw new Error('Image library did not load.');
+      if (document.fonts && document.fonts.ready) {
+        try { await Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 4000); })]); } catch (e) { /* ignore */ }
+      }
+      var stage = $('#capture-stage');
+      var node = FDLStatement.render(stage, d, state.settings, FDL_ASSETS);
+      await FDLBill.waitForImages(node);
+      FDLBill.fit(node);
+      var h = node.offsetHeight || 1536;
+      var canvas = await html2canvas(node, { scale: PNG_SCALE, backgroundColor: '#ffffff', logging: false, useCORS: true, width: 1024, height: h, windowWidth: 1024, windowHeight: h });
+      var dataUrl = canvas.toDataURL('image/png');
+      clear(stage);
+      var fileName = statementFileName(d);
+      var text = (state.settings.businessTitle || 'Faisalabad Diesel Laboratory') + ' — Statement for ' + d.customerName +
+        ', ' + (d.dateFrom ? S.formatDateDisplay(d.dateFrom) : 'first bill') + ' to ' + (d.dateTo ? S.formatDateDisplay(d.dateTo) : 'today') +
+        '. Total ' + pkr(d.totals.billed) + ', Received ' + pkr(d.totals.received) + ', Balance due ' + pkr(d.totals.pending) + '.';
+      clear(out);
+      append(out, [
+        el('div', { class: 'result-count', text: d.customerName + ' · ' + billsWord(d.totals.count) + ' · Balance due ' + pkr(d.totals.pending) }),
+        el('div', { class: 'st-actions' },
+          el('button', { type: 'button', class: 'btn primary', onclick: function () { downloadDataUrl(dataUrl, fileName); } }, 'Download PNG'),
+          el('button', { type: 'button', class: 'btn', onclick: function () { shareImage(dataUrl, fileName, text, d.customerPhone, 'Statement for ' + d.customerName); } }, 'Share on WhatsApp')),
+        el('img', { class: 'st-img', src: dataUrl, alt: 'Customer statement for ' + d.customerName })
+      ]);
+    } catch (e) {
+      clear($('#capture-stage'));
+      clear(out);
+      append(out, errorBox(e.message, makeStatement));
+    }
   }
 
   /* =================== All bills =================== */
@@ -3346,6 +3640,10 @@ var FDLBill = (function () {
 
   function wire() {
     $('#btn-back').addEventListener('click', goBack);
+    $('#st-form').addEventListener('submit', makeStatement);
+    $('#st-form').addEventListener('input', function (e) {
+      if (e.target.type === 'date') { state.stPeriod = ''; renderPeriodBar($('#st-period'), '', pickStatementPeriod); }
+    });
     $all('.nav-btn').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.view === 'bills') openAllBills(); else showView(b.dataset.view); }); });
     $all('[data-go]').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.go === 'bills') openAllBills(); else showView(b.dataset.go); }); });
     $('#btn-retry-boot').addEventListener('click', boot);
