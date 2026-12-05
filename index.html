@@ -6,7 +6,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="application-name" content="FDL Bill Book">
-  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202612051546";</script>
+  <script>window.FDL_PWA_CONFIG = {"apiUrl":"https://script.google.com/macros/s/AKfycbxoSLR6fDTdLjJfesfZHrHu2uCvs2wrnjB7mz6GeIH1zaimnEO0UDcYKZEn3ysaOq7H/exec","clientId":"943594722594-7cj1fg28iakt0bvpul2eh7aagt88543c.apps.googleusercontent.com"}; window.FDL_BUILD = "202612051558";</script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>/**
  * pwa-runtime.js — runs only in the installed Android app (GitHub Pages build).
@@ -488,13 +488,20 @@
   @media (min-width: 800px) { .grid3 .form-actions.inline { grid-column: auto / span 2; justify-content: flex-start; } }
 
   .items { display: grid; gap: 8px; }
-  .item { display: grid; grid-template-columns: 30px 1fr 132px; align-items: center; gap: 8px; }
+  .item { display: grid; grid-template-columns: 30px minmax(0, 1fr) 132px; align-items: center; gap: 8px; }
   .item .sr { color: var(--muted); font-weight: 700; text-align: right; font-size: 14px; }
   .item label { font-weight: 600; font-size: 15px; }
   .item input {
     width: 100%; min-height: 46px; border: 1.5px solid #c6d4ec; border-radius: 10px; padding: 8px 10px; text-align: right; font-size: 16px; font-weight: 600;
   }
   .item input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(29,95,208,.18); }
+  /* Item name: looks like the usual label, but can be tapped and changed for this bill */
+  .item input.item-name {
+    min-width: 0; min-height: 38px; padding: 4px 4px; border: 0; border-bottom: 1.5px dashed #b9c8e4;
+    border-radius: 6px 6px 0 0; background: transparent; color: var(--ink, #0b1b3f); text-align: left; font-size: 15px; font-weight: 600;
+  }
+  .item input.item-name:focus { background: #fff; box-shadow: none; border-bottom: 2px solid var(--navy); }
+  .item input.item-name.changed { color: var(--navy); border-bottom: 2px solid var(--yellow); }
   .item .err { grid-column: 2 / -1; margin-top: -4px; }
   .item-mid { min-width: 0; }
   .seg { display: inline-flex; margin-top: 4px; border: 1.5px solid #c6d4ec; border-radius: 8px; overflow: hidden; }
@@ -966,18 +973,43 @@ var FDL_ASSETS = {
   /** W8 condition: New or Repaired. Stored in `w8Cond`. */
   var W8_CONDS = { NEW: 'New', REPAIRED: 'Repaired' };
 
-  function w8Label(type, cond) {
+  function w8Label(type, cond, name) {
     var parts = [];
     if (W8_TYPES[type]) parts.push(W8_TYPES[type]);
     if (W8_CONDS[cond]) parts.push(W8_CONDS[cond]);
-    return parts.length ? 'W8 (' + parts.join(', ') + ')' : 'W8';
+    return (name || 'W8') + (parts.length ? ' (' + parts.join(', ') + ')' : '');
   }
 
-  function nozzelLabel(type, origin) {
+  function nozzelLabel(type, origin, name) {
     var parts = [];
     if (NOZZEL_TYPES[type]) parts.push(NOZZEL_TYPES[type]);
     if (NOZZEL_ORIGINS[origin]) parts.push(NOZZEL_ORIGINS[origin]);
-    return parts.length ? 'Nozzel (' + parts.join(', ') + ')' : 'Nozzel (New or Service)';
+    if (parts.length) return (name || 'Nozzel') + ' (' + parts.join(', ') + ')';
+    return name || 'Nozzel (New or Service)';
+  }
+
+  /** The usual printed name of a fixed item row (Nozzel / W8 get their choices added in brackets). */
+  function itemBaseName(key) {
+    if (key === 'itemNozzelNewOrService') return 'Nozzel';
+    if (key === 'itemW8') return 'W8';
+    for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].key === key) return ITEMS[i].label;
+    return '';
+  }
+
+  /** Custom item names for one bill: object or JSON text → {itemKey: name}. */
+  function parseCustomLabels(raw) {
+    if (raw === null || raw === undefined || raw === '') return {};
+    var obj = raw;
+    if (typeof raw === 'string') {
+      try { obj = JSON.parse(raw); } catch (e) { return {}; }
+    }
+    if (!obj || typeof obj !== 'object' || typeof obj.length === 'number') return {};
+    var out = {};
+    for (var i = 0; i < ITEMS.length; i++) {
+      var k = ITEMS[i].key;
+      if (k !== 'itemOthers' && obj[k] !== undefined && obj[k] !== null) out[k] = String(obj[k]);
+    }
+    return out;
   }
 
   /** Accepts an array or a JSON string; returns an array of raw {name, amount} objects. */
@@ -1137,6 +1169,19 @@ var FDL_ASSETS = {
     if (bill.itemW8 !== null && !wc && !errors.itemW8) errors.w8Cond = 'Choose New or Repaired for W8.';
     bill.w8Cond = wc;
 
+    // Rows 1–11: the owner may rename an item for this bill. Only names that differ from the usual one are kept.
+    var givenLabels = parseCustomLabels(raw.customLabels);
+    var customLabels = {};
+    Object.keys(givenLabels).forEach(function (k) {
+      var nmL = cleanSingleLine(givenLabels[k], 0);
+      if (!nmL || nmL === itemBaseName(k)) return; // blank or unchanged: the usual name is printed
+      var w = nmL.split(' ').length;
+      if (w > LIMITS.otherNameWords) { errors['label_' + k] = 'Item name can have at most ' + LIMITS.otherNameWords + ' words (this one has ' + w + ').'; return; }
+      if (nmL.length > LIMITS.otherName) { errors['label_' + k] = 'Item name is too long (max ' + LIMITS.otherName + ' letters).'; return; }
+      customLabels[k] = nmL;
+    });
+    bill.customLabels = customLabels;
+
     // Row 12+: named "other" items. Old bills with only an itemOthers amount become one "Others" item.
     var others = parseOtherItems(raw.otherItems);
     if (!others.length && raw.itemOthers !== undefined && raw.itemOthers !== null && String(raw.itemOthers).trim() !== '') {
@@ -1289,8 +1334,9 @@ var FDL_ASSETS = {
     for (var i = 0; i < ITEMS.length; i++) {
       var it = ITEMS[i];
       if (it.key === 'itemOthers') break;
-      var label = it.key === 'itemNozzelNewOrService' ? nozzelLabel(bill.nozzelType, bill.nozzelOrigin)
-        : it.key === 'itemW8' ? w8Label(bill.w8Type, bill.w8Cond) : it.label;
+      var custom = (bill.customLabels || {})[it.key] || '';
+      var label = it.key === 'itemNozzelNewOrService' ? nozzelLabel(bill.nozzelType, bill.nozzelOrigin, custom)
+        : it.key === 'itemW8' ? w8Label(bill.w8Type, bill.w8Cond, custom) : (custom || it.label);
       rows.push({ sr: rows.length + 1, label: label, amount: bill[it.key] });
     }
     var others = bill.otherItems || [];
@@ -1332,6 +1378,8 @@ var FDL_ASSETS = {
     W8_CONDS: W8_CONDS,
     w8Label: w8Label,
     parseOtherItems: parseOtherItems,
+    parseCustomLabels: parseCustomLabels,
+    itemBaseName: itemBaseName,
     billRows: billRows,
     whatsappNumber: whatsappNumber,
     normalizeVehicle: normalizeVehicle,
@@ -2209,6 +2257,16 @@ var FDLBill = (function () {
     return el('input', Object.assign({ type: 'text', inputmode: 'numeric', pattern: '[0-9,]*', autocomplete: 'off', enterkeyhint: 'next' }, attrs));
   }
 
+  /** Item name box (rows 1–11): filled with the usual name; the owner may change it for this bill. */
+  function nameInput(key) {
+    var base = S.itemBaseName(key);
+    return el('input', {
+      type: 'text', class: 'item-name', name: 'label_' + key, value: base, 'data-base': base,
+      maxlength: '400', autocomplete: 'off', enterkeyhint: 'next', spellcheck: 'false',
+      'aria-label': 'Item ' + base + ' name (tap to change)'
+    });
+  }
+
   function buildItemInputs() {
     var box = clear($('#items'));
     S.ITEMS.forEach(function (it, i) {
@@ -2218,7 +2276,7 @@ var FDLBill = (function () {
       if (it.key === 'itemNozzelNewOrService') {
         // Row 4: choose New or Service, then enter the amount.
         mid = el('div', { class: 'item-mid' },
-          el('label', { for: id, text: 'Nozzel' }),
+          nameInput(it.key),
           el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Nozzel: New or Service' },
             el('label', null, el('input', { type: 'radio', name: 'nozzelType', value: 'NEW' }), el('span', { text: 'New' })),
             el('label', null, el('input', { type: 'radio', name: 'nozzelType', value: 'SERVICE' }), el('span', { text: 'Service' }))),
@@ -2228,7 +2286,7 @@ var FDLBill = (function () {
       } else if (it.key === 'itemW8') {
         // Row 10: choose F-B, S-I or F-R, then enter the amount.
         mid = el('div', { class: 'item-mid' },
-          el('label', { for: id, text: 'W8' }),
+          nameInput(it.key),
           el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'W8: F-B, S-I or F-R' },
             S.W8_CHOICES.map(function (c) {
               return el('label', null, el('input', { type: 'radio', name: 'w8Type', value: c }), el('span', { text: c }));
@@ -2237,12 +2295,13 @@ var FDLBill = (function () {
             el('label', null, el('input', { type: 'radio', name: 'w8Cond', value: 'NEW' }), el('span', { text: 'New' })),
             el('label', null, el('input', { type: 'radio', name: 'w8Cond', value: 'REPAIRED' }), el('span', { text: 'Repaired' }))));
       } else {
-        mid = el('label', { for: id, text: it.label });
+        mid = nameInput(it.key);
       }
       box.appendChild(el('div', { class: 'item', 'data-item': it.key },
         el('span', { class: 'sr', text: String(i + 1) }),
         mid,
         amountInput({ id: id, name: it.key, 'aria-label': (it.key === 'itemNozzelNewOrService' ? 'Nozzel' : it.label) + ' amount in PKR' }),
+        el('em', { class: 'err', 'data-err': 'label_' + it.key }),
         el('em', { class: 'err', 'data-err': it.key }),
         it.key === 'itemNozzelNewOrService' ? el('em', { class: 'err', 'data-err': 'nozzelType' }) : null,
         it.key === 'itemNozzelNewOrService' ? el('em', { class: 'err', 'data-err': 'nozzelOrigin' }) : null,
@@ -2318,6 +2377,8 @@ var FDLBill = (function () {
     raw.w8Type = w8 ? w8.value : '';
     var w8c = f.querySelector('input[name="w8Cond"]:checked');
     raw.w8Cond = w8c ? w8c.value : '';
+    raw.customLabels = {};
+    $all('input.item-name', f).forEach(function (inp) { raw.customLabels[inp.name.slice(6)] = inp.value; });
     raw.otherItems = $all('#others .other-row').map(function (r) {
       return { name: r.querySelector('.nm').value, amount: r.querySelector('.amt').value };
     });
@@ -2337,11 +2398,25 @@ var FDLBill = (function () {
     $all('input[name="w8Type"]', f).forEach(function (r) { r.checked = r.value === raw.w8Type; });
     $all('input[name="w8Cond"]', f).forEach(function (r) { r.checked = r.value === raw.w8Cond; });
     setOtherRows(S.parseOtherItems(raw.otherItems));
+    var labels = S.parseCustomLabels(raw.customLabels);
+    $all('input.item-name', f).forEach(function (inp) {
+      var v = labels[inp.name.slice(6)];
+      inp.value = v && v.trim() ? v : inp.getAttribute('data-base');
+    });
+    markNames();
+  }
+
+  /** Renamed items get a yellow underline so the owner can see what was changed. */
+  function markNames() {
+    $all('input.item-name', form()).forEach(function (inp) {
+      inp.classList.toggle('changed', inp.value.trim() !== inp.getAttribute('data-base'));
+    });
   }
 
   function resetForm() {
     form().reset();
     setOtherRows([]);
+    markNames();
     form().elements.billDate.value = todayLocal();
     clearErrors();
     state.idemKey = newKey();
@@ -2400,7 +2475,7 @@ var FDLBill = (function () {
     $all('[data-err]', form()).forEach(function (em) {
       var key = em.getAttribute('data-err');
       var msg = v.errors[key] || '';
-      var amountType = /^item|^other|^clearBill$|^discount$|^nozzelType$|^nozzelOrigin$|^w8Type$|^w8Cond$/.test(key);
+      var amountType = /^item|^label_|^other|^clearBill$|^discount$|^nozzelType$|^nozzelOrigin$|^w8Type$|^w8Cond$/.test(key);
       if (key === 'nozzelType' && !$('input[name="nozzelType"]:checked', form()) && !form().elements.itemNozzelNewOrService.value) msg = '';
       if (key === 'nozzelOrigin' && !$('input[name="nozzelOrigin"]:checked', form()) && !form().elements.itemNozzelNewOrService.value) msg = '';
       if (key === 'w8Type' && !$('input[name="w8Type"]:checked', form()) && !form().elements.itemW8.value) msg = '';
@@ -2535,6 +2610,7 @@ var FDLBill = (function () {
     if (!raw.discount) raw.discount = '';
     S.ITEMS.forEach(function (it) { if (it.key !== 'itemOthers') raw[it.key] = b[it.key] === null ? '' : b[it.key]; });
     raw.otherItems = b.otherItems || [];
+    raw.customLabels = b.customLabels || {};
     writeForm(raw);
     $('#newbill-title').textContent = 'Edit Bill ' + b.billId;
     $('#edit-id').textContent = b.billId;
@@ -3282,6 +3358,7 @@ var FDLBill = (function () {
         e.target.value = e.target.value.toUpperCase();
         try { e.target.setSelectionRange(pos, pos); } catch (er) { /* ignore */ }
       }
+      if (e.target.classList && e.target.classList.contains('item-name')) markNames();
       recalc(); saveDraft(); schedulePreview();
     });
     f.addEventListener('change', function (e) {
